@@ -324,3 +324,9 @@ html, body, #root { background-color: #061321; }
 .tg-wallpaper::before { opacity: .025; }
 [data-theme="light"] { color-scheme: dark; }
 button, [role="button"] { -webkit-tap-highlight-color: transparent; }
+
+
+/* Fix readable bubble text */
+.bubble-out, .bubble-in, .bubble-out *, .bubble-in * {
+  color: #0b141a !important;
+}
