@@ -122,18 +122,18 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
-  }, [open, initialTab]);
+  }, [open]);
 
   useEffect(() => {
     if (open && initialInvite) {
       setRawInput(initialInvite);
       setTab('code');
     }
-  }, [open, initialInvite]);
+  }, [open]);
 
   useEffect(() => {
     setRoomInput(nearbyRoomCode || '');
-  }, [nearbyRoomCode]);
+  }, [open]);
 
   const token = useMemo(() => extractInviteToken(rawInput), [rawInput]);
 
