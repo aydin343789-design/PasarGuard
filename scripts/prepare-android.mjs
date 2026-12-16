@@ -73,9 +73,9 @@ if (fs.existsSync(bgSrc)) {
 }
 
 console.log('Android app configured (safe mode).');
-const mirror = `maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") } maven { url = uri("https://maven.aliyun.com/repository/public") }`;
-for (const rel of ["build.gradle", "app/build.gradle", "settings.gradle"]) { const f = path.join(android, rel); if (fs.existsSync(f)) { let g = fs.readFileSync(f, "utf8"); g = g.split("mavenCentral()").join(mirror); fs.writeFileSync(f, g); } }
+const mirrorGroovy = `maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }\nmaven { url = "https://maven.aliyun.com/repository/public" }\nmavenCentral()`;
+for (const rel of ["build.gradle", "app/build.gradle", "settings.gradle"]) { const f = path.join(android, rel); if (fs.existsSync(f)) { let g = fs.readFileSync(f, "utf8"); g = g.split("mavenCentral()").join(mirrorGroovy); fs.writeFileSync(f, g); } }
 const initDir = path.join(process.env.HOME || "/home/runner", ".gradle/init.d"); fs.mkdirSync(initDir, { recursive: true });
-fs.writeFileSync(path.join(initDir, "mirror.gradle"), `allprojects { buildscript { repositories { ${mirror} } } repositories { ${mirror} } }`);
-const gp = path.join(android, "gradle.properties"); let props = fs.existsSync(gp) ? fs.readFileSync(gp, "utf8") : ""; props += "\norg.gradle.internal.http.connectionTimeout=120000\norg.gradle.internal.http.socketTimeout=120000\n"; fs.writeFileSync(gp, props);
+const initGroovy = `allprojects {\n  buildscript {\n    repositories {\n      ${mirrorGroovy}\n    }\n  }\n  repositories {\n    ${mirrorGroovy}\n  }\n}`;
+fs.writeFileSync(path.join(initDir, "mirror.gradle"), initGroovy);
 console.log("Maven mirrors configured");
