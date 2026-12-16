@@ -1,5 +1,5 @@
-import { NativeNearbyBridge } from './nearbyNative';
 import { bytesToHex, randomBytes, utf8ToBytes } from './encoding';
+import { nearbyNative } from './nearbyNative';
 import type {
   BlindRelayEnvelope,
   BlindRelayNode,
@@ -267,6 +267,49 @@ export interface TransportBusHandlers {
   }) => void;
   onDeliveryAck: (envelopeId: string) => void;
   onPresenceQuery: () => void;
+  onNativePeers?: (count: number) => void;
+}
+
+const isStr = (v: unknown, max = 512): v is string => typeof v === 'string' && v.length <= max;
+
+/** فریم‌های رسیده از دستگاه‌های ناشناس را قبل از پردازش اعتبارسنجی می‌کند. */
+export function sanitizeRemoteFrame(o: unknown): BusFrame | null {
+  if (!o || typeof o !== 'object') return null;
+  const f = o as Record<string, unknown>;
+  if (f.kind === 'presence') {
+    const c = f.card as Record<string, unknown> | undefined;
+    if (!c || !isStr(f.tabId, 32) || !isStr(f.mailboxTag, 64)) return null;
+    if (!isStr(c.displayName, 80) || !isStr(c.handle, 80) || !isStr(c.avatarColor, 32)) return null;
+    if (!isStr(c.ed25519Public, 64) || !isStr(c.x25519Public, 64)) return null;
+    return {
+      kind: 'presence',
+      tabId: f.tabId,
+      card: {
+        v: 1,
+        displayName: c.displayName,
+        handle: c.handle,
+        avatarColor: c.avatarColor,
+        ed25519Public: c.ed25519Public,
+        x25519Public: c.x25519Public,
+      },
+      mailboxTag: f.mailboxTag,
+      medium: f.medium === 'bluetooth-le' ? 'bluetooth-le' : 'wifi-direct',
+      sentAt: Date.now(),
+    };
+  }
+  if (f.kind === 'presence-query') return isStr(f.tabId, 32) ? { kind: 'presence-query', tabId: f.tabId } : null;
+  if (f.kind === 'envelope') {
+    if (!isStr(f.fromTabId, 32) || !isStr(f.envelopeId, 96) || !isStr(f.mailboxTag, 64)) return null;
+    if (typeof f.wire !== 'string' || f.wire.length > 2_000_000) return null;
+    const t = f.transport === 'mesh' ? 'mesh' : 'nearby';
+    return { kind: 'envelope', fromTabId: f.fromTabId, envelopeId: f.envelopeId, mailboxTag: f.mailboxTag, wire: f.wire, transport: t };
+  }
+  if (f.kind === 'ack') {
+    return isStr(f.fromTabId, 32) && isStr(f.envelopeId, 96)
+      ? { kind: 'ack', fromTabId: f.fromTabId, envelopeId: f.envelopeId }
+      : null;
+  }
+  return null;
 }
 
 export class PluggableTransportBus {
@@ -274,7 +317,6 @@ export class PluggableTransportBus {
   private channel: BroadcastChannel | null = null;
   private myEdPub: string | null = null;
   private handlers: TransportBusHandlers;
-  private nativeNearby = new NativeNearbyBridge();
 
   constructor(handlers: TransportBusHandlers) {
     this.tabId = bytesToHex(randomBytes(6));
@@ -286,22 +328,40 @@ export class PluggableTransportBus {
         this.handleFrame(ev.data);
       };
     }
+    // لینک واقعی نزدیک (فقط در APK): بلوتوث / Wi‑Fi Direct بدون اینترنت
+    nearbyNative.attach(this, {
+      onFrame: (raw) => {
+        try {
+          const f = sanitizeRemoteFrame(JSON.parse(raw));
+          if (f) this.handleFrame(f);
+        } catch { /* ignore malformed */ }
+      },
+      onPeers: (count) => this.handlers.onNativePeers?.(count),
+    });
+  }
+
+  startNative(): Promise<{ ok: boolean; reason?: string }> {
+    return nearbyNative.start();
+  }
+
+  stopNative(): void {
+    void nearbyNative.stop();
   }
 
   setMyEdPub(edPub: string | null) {
     this.myEdPub = edPub;
   }
 
-  startNearby() {
-    void this.nativeNearby.start((frame) => this.handleFrame(frame as BusFrame));
-  }
-
   private post(frame: BusFrame) {
     try {
       this.channel?.postMessage(frame);
-      void this.nativeNearby.send(frame);
     } catch {
       // Channel might be closed
+    }
+    try {
+      nearbyNative.send(JSON.stringify(frame));
+    } catch {
+      // native link unavailable
     }
   }
 
@@ -378,8 +438,8 @@ export class PluggableTransportBus {
   }
 
   close() {
+    nearbyNative.detach(this);
     this.channel?.close();
     this.channel = null;
-    void this.nativeNearby.close();
   }
 }

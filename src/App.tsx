@@ -88,6 +88,10 @@ import { ShareInviteModal } from './components/ShareInviteModal';
 import { Sidebar } from './components/Sidebar';
 
 const RELAY_PREFIX = 'gereh/v2';
+
+/** هر بسته روی موضوع جداگانه و retained منتشر می‌شود تا گیرنده‌ی آفلاین بعداً همه را تحویل بگیرد. */
+const wireTopic = (kind: 'dm' | 'g' | 'ch', mb: string, envId: string) =>
+  `${RELAY_PREFIX}/${kind}/${mb}/${envId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}`;
 let autoGuestBooted = false;
 
 const EMPTY_RELAY: RelayConnectionSnapshot = {
@@ -151,15 +155,15 @@ function buildOwnedShortLinks(state: GerehAppState): Array<{ code: string; paylo
 function relayTopics(state: GerehAppState): string[] {
   if (!state.identity) return [];
   const topics = [
-    `${RELAY_PREFIX}/dm/${state.identity.mailboxTag}`,
+    `${RELAY_PREFIX}/dm/${state.identity.mailboxTag}/+`,
     `${RELAY_PREFIX}/ack/${state.identity.mailboxTag}`,
   ];
   for (const chat of state.chats) {
     if (chat.kind === 'group') {
-      topics.push(`${RELAY_PREFIX}/g/${deriveMailboxTag(`group:${chat.id}`)}`);
+      topics.push(`${RELAY_PREFIX}/g/${deriveMailboxTag(`group:${chat.id}`)}/+`);
     }
     if (chat.kind === 'channel' && chat.channelId) {
-      topics.push(`${RELAY_PREFIX}/ch/${deriveMailboxTag(`channel:${chat.channelId}`)}`);
+      topics.push(`${RELAY_PREFIX}/ch/${deriveMailboxTag(`channel:${chat.channelId}`)}/+`);
     }
   }
   // Listen for live short-link lookup queries for our own cards/channels/groups
@@ -326,7 +330,7 @@ export function App() {
   // Apply theme & wallpaper
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state?.theme || 'light');
-    document.documentElement.setAttribute('data-wallpaper', state?.settings?.wallpaper || 'classic');
+    document.documentElement.setAttribute('data-wallpaper', state?.settings?.wallpaper || 'gereh');
   }, [state?.theme, state?.settings?.wallpaper]);
 
   // Persist encrypted vault
@@ -653,6 +657,7 @@ export function App() {
         {
           onStatus: setRelayStatus,
           onMessage: (topic, payload) => {
+            if (!payload) return; // پاک‌شدن پیام retained
             // 1. Short-link retained response
             if (topic.startsWith(SHORT_TOPIC_PREFIX)) {
               const tag = topic.slice(SHORT_TOPIC_PREFIX.length);
@@ -704,7 +709,13 @@ export function App() {
               return;
             }
             // 5. Encrypted / signed message envelope
-            if (payload.startsWith('GEREH1:')) ingest(payload, 'relay');
+            if (payload.startsWith('GEREH1:')) {
+              const r = ingest(payload, 'relay');
+              // پیام مستقیم تحویل گرفته شد: نسخه‌ی retained را از بروکر عمومی پاک می‌کنیم
+              if (topic.startsWith(`${RELAY_PREFIX}/dm/`) && (r.ok || r.detail === 'تکراری')) {
+                relayRef.current?.publish(topic, '', true);
+              }
+            }
           },
         },
         brokerUrl
@@ -761,6 +772,13 @@ export function App() {
         ingest(frame.wire, frame.transport);
       },
       onDeliveryAck: markDelivered,
+      onNativePeers: (count) => {
+        const cur = stateRef.current;
+        if (count > 0 && cur?.identity) {
+          bus.announcePresence(identityToCard(cur.identity), cur.identity.mailboxTag);
+          notify(`${toFaDigits(String(count))} دستگاه نزدیک وصل شد (بدون اینترنت).`);
+        }
+      },
       onPresenceQuery: () => {
         const cur = stateRef.current;
         if (cur?.identity) bus.announcePresence(identityToCard(cur.identity), cur.identity.mailboxTag);
@@ -779,7 +797,6 @@ export function App() {
     const heartbeat = window.setInterval(() => {
       const cur = stateRef.current;
       if (cur?.identity) {
-        if (cur.settings.nearbyDiscovery) bus.startNearby();
         bus.setMyEdPub(cur.identity.ed25519Public);
         bus.announcePresence(identityToCard(cur.identity), cur.identity.mailboxTag);
         if (cur.settings.nearbyRoomCode && cur.transport.online) {
@@ -798,7 +815,22 @@ export function App() {
       bus.close();
       busRef.current = null;
     };
-  }, [ingest, markDelivered, syncRelay]);
+  }, [ingest, markDelivered, syncRelay, notify]);
+
+  // لینک نزدیک بومی (بلوتوث / Wi‑Fi Direct): با روشن‌بودن «نزدیک» فعال می‌شود
+  useEffect(() => {
+    if (!state?.identity || locked) return;
+    if (state.transport.nearbyEnabled) {
+      busRef.current?.startNative().then((r) => {
+        if (r.ok || r.reason === 'unsupported') return;
+        if (r.reason === 'no-play-services') notify('لینک نزدیک به Google Play Services نیاز دارد؛ در این گوشی نیست.');
+        else if (r.reason === 'permission-denied') notify('مجوز بلوتوث/مکان برای لینک نزدیک داده نشد.');
+        else notify('راه‌اندازی لینک نزدیک ناموفق بود.');
+      });
+    } else {
+      busRef.current?.stopNative();
+    }
+  }, [state?.identity?.id, state?.transport.nearbyEnabled, locked, notify]);
 
   // Persistent outbox retry
   useEffect(() => {
@@ -815,15 +847,18 @@ export function App() {
           if (!m.proof?.wirePacket.startsWith('GEREH1:')) return;
           if ((outboxRef.current[m.id] || 0) >= 6) return;
           let topic: string | null = null;
-          if (chat.kind === 'direct' && chat.contactId) {
-            const c = cur.contacts.find((x) => x.id === chat.contactId);
-            if (c && !c.isSimulatedPeer) topic = `${RELAY_PREFIX}/dm/${c.mailboxTag}`;
-          } else if (chat.kind === 'group') {
-            topic = `${RELAY_PREFIX}/g/${m.proof.mailboxTag}`;
-          } else if (chat.kind === 'channel' && chat.channelId) {
-            topic = `${RELAY_PREFIX}/ch/${m.proof.mailboxTag}`;
+          const envId = decodeWirePacket(m.proof.wirePacket)?.id;
+          if (envId) {
+            if (chat.kind === 'direct' && chat.contactId) {
+              const c = cur.contacts.find((x) => x.id === chat.contactId);
+              if (c && !c.isSimulatedPeer) topic = wireTopic('dm', c.mailboxTag, envId);
+            } else if (chat.kind === 'group') {
+              topic = wireTopic('g', m.proof.mailboxTag, envId);
+            } else if (chat.kind === 'channel' && chat.channelId) {
+              topic = wireTopic('ch', m.proof.mailboxTag, envId);
+            }
           }
-          if (topic && relayRef.current?.publish(topic, m.proof.wirePacket)) {
+          if (topic && relayRef.current?.publish(topic, m.proof.wirePacket, true)) {
             outboxRef.current[m.id] = (outboxRef.current[m.id] || 0) + 1;
           }
         });
@@ -986,7 +1021,7 @@ export function App() {
         previewHex: sealed.proof.ciphertextPreviewHex,
       });
       busRef.current?.broadcastEnvelope(sealed.envelope.id, sealed.envelope.mb, sealed.wirePacket, 'nearby');
-      relayRef.current?.publish(`${RELAY_PREFIX}/dm/${activeContact.mailboxTag}`, sealed.wirePacket);
+      relayRef.current?.publish(wireTopic('dm', activeContact.mailboxTag, sealed.envelope.id), sealed.wirePacket, true);
       setState((prev) =>
         prev
           ? {
@@ -1036,7 +1071,7 @@ export function App() {
         previewHex: sealed.proof.ciphertextPreviewHex,
       });
       busRef.current?.broadcastEnvelope(sealed.envelope.id, sealed.envelope.mb, sealed.wirePacket, 'mesh');
-      relayRef.current?.publish(`${RELAY_PREFIX}/g/${sealed.envelope.mb}`, sealed.wirePacket);
+      relayRef.current?.publish(wireTopic('g', sealed.envelope.mb, sealed.envelope.id), sealed.wirePacket, true);
       setState((prev) =>
         prev
           ? {
@@ -1094,7 +1129,7 @@ export function App() {
         previewHex: signed.proof.ciphertextPreviewHex,
       });
       busRef.current?.broadcastEnvelope(signed.envelope.id, signed.envelope.mb, signed.wirePacket, 'mesh');
-      relayRef.current?.publish(`${RELAY_PREFIX}/ch/${signed.envelope.mb}`, signed.wirePacket);
+      relayRef.current?.publish(wireTopic('ch', signed.envelope.mb, signed.envelope.id), signed.wirePacket, true);
       setState((prev) =>
         prev
           ? {
@@ -1394,7 +1429,7 @@ export function App() {
         previewHex: sealed.proof.ciphertextPreviewHex,
       });
       busRef.current?.broadcastEnvelope(sealed.envelope.id, sealed.envelope.mb, sealed.wirePacket, 'nearby');
-      relayRef.current?.publish(`${RELAY_PREFIX}/dm/${contact.mailboxTag}`, sealed.wirePacket);
+      relayRef.current?.publish(wireTopic('dm', contact.mailboxTag, sealed.envelope.id), sealed.wirePacket, true);
 
       messages[dmId] = [
         ...(messages[dmId] || []),
@@ -1455,7 +1490,6 @@ export function App() {
     updateSettings({ nearbyDiscovery: true, nearbyRoomCode: clean });
     const cur = stateRef.current;
     if (cur?.identity) {
-      busRef.current?.startNearby();
       relayRef.current?.publish(
         `${RELAY_PREFIX}/nearby/${clean}`,
         `GEREH-NEARBY:${JSON.stringify({ card: { ...identityToCard(cur.identity), avatarUrl: undefined }, at: Date.now() })}`
@@ -1895,7 +1929,6 @@ export function App() {
           }
         }}
         onScanNearby={() => {
-          busRef.current?.startNearby();
           busRef.current?.queryNearbyPeers();
           busRef.current?.announcePresence(identityToCard(identity), identity.mailboxTag);
         }}

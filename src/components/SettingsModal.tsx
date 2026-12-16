@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppSettings, ThemeMode, WallpaperStyle } from '../core/types';
+import gerehBg from '../assets/gereh-bg.jpg';
 
 interface SettingsModalProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface SettingsModalProps {
 type SettingsTab = 'general' | 'privacy' | 'notifications' | 'data';
 
 const WALLPAPERS: { id: WallpaperStyle; label: string; preview: string }[] = [
+  { id: 'gereh', label: 'شیر و خورشید', preview: `url(${gerehBg}) center / cover` },
   { id: 'classic', label: 'کلاسیک گره', preview: 'linear-gradient(135deg,#d5e6c8,#b9d9b4)' },
   { id: 'plain', label: 'ساده', preview: 'linear-gradient(135deg,#e9eef2,#f7f9fa)' },
   { id: 'dusk', label: 'غروب', preview: 'linear-gradient(135deg,#c7d7e8,#9fb9d4)' },
@@ -195,7 +197,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="pt-2">
                   <div className="font-semibold mb-1.5">تصویر پس‌زمینه گفتگو</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-4 gap-2">
                     {WALLPAPERS.map((wall) => (
                       <button
                         key={wall.id}

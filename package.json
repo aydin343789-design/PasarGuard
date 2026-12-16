@@ -1,15 +1,20 @@
 {
   "name": "gereh-messenger",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "vite build",
     "preview": "vite preview",
-    "android:sync": "cap sync android"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx tests/e2e.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/vazirmatn": "^5.3.1",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
@@ -18,22 +23,24 @@
     "qrcode": "^1.5.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
-    "@capacitor/core": "^7.4.3",
-    "@capacitor/android": "^7.4.3"
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "5.1.1",
+    "aedes": "^2.1.0",
+    "aedes-server-factory": "^0.2.1",
     "tailwindcss": "4.1.17",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vite-plugin-singlefile": "2.3.0",
-    "ws": "^8.23.2",
-    "@capacitor/cli": "^7.4.3"
+    "ws": "^8.23.2"
   }
 }

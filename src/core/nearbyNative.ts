@@ -1,97 +1,102 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { FrameAssembler, splitFrame } from './frameChunks';
 
-type NearbyPlugin = {
-  start(): Promise<void>;
+interface NearbyPlugin {
+  start(): Promise<{ ok: boolean; reason?: string }>;
   stop(): Promise<void>;
-  send(options: { payload: string }): Promise<void>;
-  addListener(
-    eventName: 'payloadReceived' | 'peerFound' | 'connectionState',
-    listener: (event: { payload?: string; endpointId?: string; endpointName?: string; state?: string }) => void
-  ): Promise<PluginListenerHandle>;
-};
+  send(o: { data: string }): Promise<void>;
+  addListener(event: 'frame', cb: (e: { data: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'peers', cb: (e: { count: number }) => void): Promise<PluginListenerHandle>;
+}
 
-const NativeNearby = registerPlugin<NearbyPlugin>('GerehNearby');
-const CHUNK_BYTES = 18_000;
-const MAX_FRAME_BYTES = 900_000;
+const Plugin = registerPlugin<NearbyPlugin>('Nearby');
 
-type ChunkFrame = { __gerehChunk: 1; id: string; index: number; total: number; data: string };
+interface Handlers {
+  onFrame: (frame: string) => void;
+  onPeers: (count: number) => void;
+}
 
-export class NativeNearbyBridge {
-  private handles: PluginListenerHandle[] = [];
+/**
+ * پل به افزونه‌ی بومی Nearby (بلوتوث / Wi‑Fi Direct / هات‌اسپات بدون اینترنت).
+ * یک نمونه‌ی مشترک برای کل برنامه؛ هر Bus فقط handler خودش را متصل می‌کند.
+ */
+class NativeNearby {
+  private owner: object | null = null;
+  private handlers: Handlers | null = null;
+  private asm = new FrameAssembler();
   private started = false;
-  private permissionAttemptFailed = false;
-  private chunks = new Map<string, { total: number; parts: Map<number, string>; timer: number }>();
+  private starting: Promise<{ ok: boolean; reason?: string }> | null = null;
+  private handles: PluginListenerHandle[] = [];
+  peers = 0;
 
-  async start(onFrame: (frame: unknown) => void): Promise<void> {
-    if (!Capacitor.isNativePlatform() || this.started || this.permissionAttemptFailed) return;
-    this.started = true;
-    const payloadHandle = await NativeNearby.addListener('payloadReceived', (event) => {
-      if (!event.payload) return;
+  supported(): boolean {
+    return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Nearby');
+  }
+
+  attach(owner: object, h: Handlers) {
+    this.owner = owner;
+    this.handlers = h;
+  }
+
+  detach(owner: object) {
+    if (this.owner === owner) {
+      this.owner = null;
+      this.handlers = null;
+    }
+  }
+
+  start(): Promise<{ ok: boolean; reason?: string }> {
+    if (!this.supported()) return Promise.resolve({ ok: false, reason: 'unsupported' });
+    if (this.started) return Promise.resolve({ ok: true });
+    if (this.starting) return this.starting;
+    this.starting = (async () => {
       try {
-        const parsed = JSON.parse(event.payload) as ChunkFrame | unknown;
-        if (parsed && typeof parsed === 'object' && '__gerehChunk' in parsed) {
-          this.acceptChunk(parsed as ChunkFrame, onFrame);
-        } else {
-          onFrame(parsed);
-        }
-      } catch { /* ignore malformed frame */ }
-    });
-    this.handles.push(payloadHandle);
-    try {
-      await NativeNearby.start();
-    } catch (error) {
-      this.started = false;
-      this.permissionAttemptFailed = true;
-      await payloadHandle.remove();
-      this.handles = this.handles.filter((item) => item !== payloadHandle);
-      throw error;
-    }
-  }
-
-  private acceptChunk(chunk: ChunkFrame, onFrame: (frame: unknown) => void) {
-    if (!chunk.id || chunk.total < 1 || chunk.total > 60 || chunk.index < 0 || chunk.index >= chunk.total) return;
-    let entry = this.chunks.get(chunk.id);
-    if (!entry) {
-      const timer = window.setTimeout(() => this.chunks.delete(chunk.id), 30_000);
-      entry = { total: chunk.total, parts: new Map(), timer };
-      this.chunks.set(chunk.id, entry);
-    }
-    if (entry.total !== chunk.total) return;
-    entry.parts.set(chunk.index, chunk.data);
-    if (entry.parts.size !== entry.total) return;
-    window.clearTimeout(entry.timer);
-    this.chunks.delete(chunk.id);
-    try {
-      const binary = atob(Array.from({ length: entry.total }, (_, i) => entry!.parts.get(i) || '').join(''));
-      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-      onFrame(JSON.parse(new TextDecoder().decode(bytes)));
-    } catch { /* ignore incomplete/corrupt chunk sets */ }
-  }
-
-  async send(frame: unknown): Promise<void> {
-    if (!Capacitor.isNativePlatform() || !this.started) return;
-    try {
-      const bytes = new TextEncoder().encode(JSON.stringify(frame));
-      if (bytes.length > MAX_FRAME_BYTES) return;
-      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
-      const total = Math.ceil(bytes.length / CHUNK_BYTES);
-      for (let index = 0; index < total; index += 1) {
-        const slice = bytes.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
-        let binary = '';
-        for (let offset = 0; offset < slice.length; offset += 1) binary += String.fromCharCode(slice[offset]);
-        const packet: ChunkFrame = { __gerehChunk: 1, id, index, total, data: btoa(binary) };
-        await NativeNearby.send({ payload: JSON.stringify(packet) });
+        this.handles.push(
+          await Plugin.addListener('frame', (e) => {
+            const f = this.asm.push(e.data);
+            if (f) this.handlers?.onFrame(f);
+          })
+        );
+        this.handles.push(
+          await Plugin.addListener('peers', (e) => {
+            this.peers = e.count;
+            this.handlers?.onPeers(e.count);
+          })
+        );
+        const r = await Plugin.start();
+        this.started = r.ok;
+        if (!r.ok) await this.cleanup();
+        return r;
+      } catch (e) {
+        await this.cleanup();
+        return { ok: false, reason: String((e as Error)?.message || e) };
+      } finally {
+        this.starting = null;
       }
-    } catch { /* no nearby peer; internet relay remains available */ }
+    })();
+    return this.starting;
   }
 
-  async close(): Promise<void> {
+  private async cleanup() {
+    for (const h of this.handles) {
+      try { await h.remove(); } catch { /* ignore */ }
+    }
+    this.handles = [];
+    this.peers = 0;
+  }
+
+  async stop() {
     if (!this.started) return;
     this.started = false;
-    try { await NativeNearby.stop(); } catch { /* best effort */ }
-    await Promise.all(this.handles.map((handle) => handle.remove()));
-    this.handles = [];
-    for (const entry of this.chunks.values()) window.clearTimeout(entry.timer);
-    this.chunks.clear();
+    try { await Plugin.stop(); } catch { /* ignore */ }
+    await this.cleanup();
+  }
+
+  send(frame: string) {
+    if (!this.started || this.peers === 0) return;
+    const id = Math.random().toString(36).slice(2, 12);
+    for (const piece of splitFrame(frame, id)) Plugin.send({ data: piece }).catch(() => {});
   }
 }
+
+export const nearbyNative = new NativeNearby();

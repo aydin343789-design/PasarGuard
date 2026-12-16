@@ -19,7 +19,7 @@ export const OFFICIAL_NEWS_TITLE = 'کانال رسمی گره';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   textSize: 14,
-  wallpaper: 'classic',
+  wallpaper: 'gereh',
   readReceipts: true,
   typingIndicator: true,
   notifications: true,

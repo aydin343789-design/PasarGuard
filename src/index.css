@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  --tg-bg: #071321;
-  --tg-bg-secondary: #0b1b2b;
-  --tg-bg-hover: #12283a;
+  --tg-bg: #ffffff;
+  --tg-bg-secondary: #f4f4f5;
+  --tg-bg-hover: #f1f3f5;
   --tg-bg-active: #3390ec;
   --tg-bg-active-soft: #e8f3fd;
-  --tg-border: rgba(214, 165, 45, 0.28);
-  --tg-text: #f6f0df;
-  --tg-text-secondary: #c3bda9;
+  --tg-border: #e6ebee;
+  --tg-text: #1c2733;
+  --tg-text-secondary: #707579;
   --tg-text-muted: #9aa0a6;
-  --tg-accent: #d6a52d;
-  --tg-accent-hover: #f0c64e;
-  --tg-accent-soft: rgba(214, 165, 45, 0.16);
+  --tg-accent: #3390ec;
+  --tg-accent-hover: #257ed7;
+  --tg-accent-soft: rgba(51, 144, 236, 0.12);
   --tg-green: #2ea043;
   --tg-green-soft: rgba(46, 160, 67, 0.12);
   --tg-danger: #e53935;
@@ -37,11 +37,11 @@
   --tg-chat-bg-4: #a9d0b8;
   --tg-pattern-opacity: 0.085;
   --tg-pattern-color: #2f5e3a;
-  --tg-input-bg: #0b1b2b;
-  --tg-search-bg: #102337;
-  --tg-modal-bg: rgba(5, 17, 29, 0.94);
+  --tg-input-bg: #ffffff;
+  --tg-search-bg: #f1f3f5;
+  --tg-modal-bg: #ffffff;
   --tg-overlay: rgba(15, 23, 32, 0.45);
-  --tg-code-bg: #0c1c2d;
+  --tg-code-bg: #f3f5f8;
 }
 
 [data-theme="dark"] {
@@ -253,6 +253,20 @@ body,
 }
 
 
+/* والپیپر «شیر و خورشید» — پیش‌فرض برنامه؛ روی گفتگو، قفل و خوش‌آمدگویی اعمال می‌شود */
+[data-wallpaper="gereh"] .tg-wallpaper {
+  background-color: #030f20 !important;
+  background-image:
+    linear-gradient(rgba(4, 10, 22, 0.50), rgba(4, 10, 22, 0.72)),
+    url("./assets/gereh-bg.jpg") !important;
+  background-size: cover !important;
+  background-position: center top !important;
+  background-repeat: no-repeat !important;
+}
+[data-wallpaper="gereh"] .tg-wallpaper::before {
+  display: none;
+}
+
 /* User-selectable chat wallpapers (Settings › Appearance) */
 [data-wallpaper="plain"] .tg-wallpaper {
   background-image: none !important;
@@ -315,18 +329,4 @@ body,
 }
 .bubble-out {
   border-bottom-right-radius: 6px;
-}
-
-/* Gereh Persian Lion & Sun visual identity */
-:root { color-scheme: dark; --tg-accent: #e0b43c; --tg-accent-hover: #f4ce62; --tg-accent-soft: rgba(224,180,60,.18); --tg-bg: #061321; --tg-bg-secondary: #0a1b2c; --tg-bg-hover: #142b3d; --tg-border: rgba(224,180,60,.3); --tg-text: #f8f2e4; --tg-text-secondary: #c8c0aa; --tg-modal-bg: rgba(4,15,27,.94); --tg-input-bg: #0b1d30; --tg-search-bg: #10263a; --tg-code-bg: #0b1b2b; }
-html, body, #root { background-color: #061321; }
-.tg-wallpaper { background-color: #061321; background-image: linear-gradient(180deg, rgba(4,13,25,.58), rgba(4,13,25,.82)), url('/images/gereh-persian-wallpaper.webp'); background-size: cover; background-position: center; background-attachment: fixed; }
-.tg-wallpaper::before { opacity: .025; }
-[data-theme="light"] { color-scheme: dark; }
-button, [role="button"] { -webkit-tap-highlight-color: transparent; }
-
-
-/* Fix readable bubble text */
-.bubble-out, .bubble-in, .bubble-out *, .bubble-in * {
-  color: #0b141a !important;
 }

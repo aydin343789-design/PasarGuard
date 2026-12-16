@@ -48,17 +48,25 @@ export const Onboarding: React.FC<OnboardingProps> = ({ isolatedMode = false, on
         }}
       >
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-28 h-28 rounded-full flex items-center justify-center shadow-2xl mb-4 overflow-hidden border-2" style={{ borderColor: '#e0b43c', background: 'radial-gradient(circle, #1a2a3a, #050d17)' }}>
-            <img src="/images/gereh-lion-sun-icon.png" alt="نشان شیر و خورشید گره" className="w-full h-full object-cover" />
+          <div
+            className="w-20 h-20 rounded-full flex items-center justify-center shadow-lg mb-4"
+            style={{ background: 'linear-gradient(135deg, #3da2f5 0%, #247bd7 100%)' }}
+          >
+            {/* Clean custom Gereh knot emblem */}
+            <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+              <circle cx="13" cy="21" r="5" stroke="white" strokeWidth="2.8" />
+              <circle cx="29" cy="13" r="5" stroke="white" strokeWidth="2.8" />
+              <circle cx="29" cy="29" r="5" stroke="white" strokeWidth="2.8" />
+              <path d="M17.5 18.8L24.5 15.2M17.5 23.2L24.5 26.8" stroke="white" strokeWidth="2.8" strokeLinecap="round" />
+            </svg>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight" style={{ color: '#f2c84b' }}>
-            Gereh
+          <h1 className="text-2xl font-extrabold tracking-tight" style={{ color: 'var(--tg-text)' }}>
+            گره
           </h1>
-          <p className="text-xs tracking-[.28em] uppercase mt-0.5" style={{ color: '#eee4c9' }}>Messenger</p>
           <p className="text-sm mt-1.5 leading-relaxed" style={{ color: 'var(--tg-text-secondary)' }}>
             {isolatedMode
               ? 'حساب جداگانه برای این تب مرورگر'
-              : 'Connect · Chat · Share | پیام‌رسان امن و مستقل'}
+              : 'پیام‌رسان سریع و امن، بدون نیاز به شماره تلفن و ایمیل'}
           </p>
         </div>
 

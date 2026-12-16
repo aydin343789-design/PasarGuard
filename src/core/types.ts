@@ -1,6 +1,6 @@
 export type ChatKind = 'direct' | 'group' | 'channel' | 'saved';
 export type ChannelRole = 'announcement' | 'archive' | 'broadcast';
-export type WallpaperStyle = 'classic' | 'plain' | 'dusk';
+export type WallpaperStyle = 'gereh' | 'classic' | 'plain' | 'dusk';
 export type ChatFolder = 'all' | 'direct' | 'group' | 'channel';
 export type TransportMode = 'nearby' | 'mesh' | 'relay' | 'manual';
 export type DeliveryStatus = 'queued' | 'relayed' | 'delivered';

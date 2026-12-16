@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">گره</string>
+    <string name="title_activity_main">گره</string>
+    <string name="package_name">app.gereh.messenger</string>
+    <string name="custom_url_scheme">app.gereh.messenger</string>
+</resources>
