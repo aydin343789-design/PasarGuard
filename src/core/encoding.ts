@@ -1,4 +1,4 @@
-export const MEDIA_CHUNK_SIZE = 48 * 1024; // 48 KiB pieces for relay & mesh resilience
+export const MEDIA_CHUNK_SIZE = 24 * 1024; // stays below Nearby BYTES payload limits after JSON overhead
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

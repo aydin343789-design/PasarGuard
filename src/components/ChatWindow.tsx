@@ -84,7 +84,7 @@ const EMOJI_GRID = [
   '📌', '📎', '🎙️', '📷', '✅', '⚡', '🌙', '🕊️',
 ];
 
-const MAX_FILE_BYTES = 500 * 1024; // 500 KB cap so a sealed packet stays inside the public relay's MTU
+const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MiB source cap; media is chunked for Nearby and relays
 
 async function compressImageFile(file: File): Promise<{
   dataUrl: string;
@@ -103,7 +103,7 @@ async function compressImageFile(file: File): Promise<{
   return await new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 960;
+      const maxDim = 1600;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const scale = maxDim / Math.max(width, height);
@@ -119,7 +119,7 @@ async function compressImageFile(file: File): Promise<{
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      const outUrl = canvas.toDataURL('image/jpeg', 0.78);
+      const outUrl = canvas.toDataURL('image/jpeg', 0.84);
       const approxBytes = Math.round((outUrl.length * 3) / 4);
       resolve({ dataUrl: outUrl, sizeBytes: approxBytes, width, height, mimeType: 'image/jpeg' });
     };
@@ -281,7 +281,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setShowAttachMenu(false);
     if (!file) return;
 
-    if (asImage && file.type.startsWith('image/')) {
+    const extensionLooksLikeImage = /\.(avif|bmp|gif|heic|heif|jpe?g|png|webp)$/i.test(file.name);
+    const isImageSelection = asImage && (file.type.startsWith('image/') || extensionLooksLikeImage);
+
+    if (isImageSelection) {
       try {
         const compressed = await compressImageFile(file);
         const { sha256Hex, chunkCount } = computeDataUrlHash(compressed.dataUrl);
@@ -304,7 +307,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
 
     if (file.size > MAX_FILE_BYTES) {
-      onNotify('حداکثر حجم مجاز فایل ۵۰۰ کیلوبایت است.');
+      onNotify('حداکثر حجم فایل ۴ مگابایت است. برای ویدئوهای بزرگ‌تر، ابتدا آن‌ها را کوتاه یا فشرده کنید.');
       return;
     }
 

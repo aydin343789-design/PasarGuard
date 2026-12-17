@@ -36,6 +36,28 @@ export const DEFAULT_RELAYS: BlindRelayNode[] = [
     note: 'رله پشتیبان بین دستگاه‌های مختلف روی اینترنت.',
   },
   {
+    id: 'relay-mqtt-hivemq-alt',
+    name: 'رله عمومی پشتیبان دوم (HiveMQ)',
+    url: 'wss://broker.hivemq.com:8000/mqtt',
+    kind: 'mqtt-websocket',
+    isPublic: true,
+    enabled: true,
+    latencyMs: 105,
+    storedCount: 0,
+    note: 'مسیر جایگزین HiveMQ برای زمانی که پورت امن در دسترس نباشد.',
+  },
+  {
+    id: 'relay-public-mqtt-alt',
+    name: 'رله عمومی پشتیبان دوم (EMQX)',
+    url: 'wss://broker.emqx.io:8083/mqtt',
+    kind: 'mqtt-websocket',
+    isPublic: true,
+    enabled: true,
+    latencyMs: 115,
+    storedCount: 0,
+    note: 'مسیر جایگزین EMQX برای افزایش احتمال اتصال آنلاین.',
+  },
+  {
     id: 'relay-local-blind',
     name: 'رله کور محلی (صندوق اشتراکی مرورگر)',
     url: 'blind://local-pool.gereh',
@@ -243,6 +265,16 @@ type BusFrame =
       tabId: string;
     }
   | {
+      kind: 'envelope-chunk';
+      fromTabId: string;
+      envelopeId: string;
+      mailboxTag: string;
+      chunkIndex: number;
+      chunkCount: number;
+      chunk: string;
+      transport: TransportMode;
+    }
+  | {
       kind: 'envelope';
       fromTabId: string;
       envelopeId: string;
@@ -271,6 +303,8 @@ export interface TransportBusHandlers {
 }
 
 const isStr = (v: unknown, max = 512): v is string => typeof v === 'string' && v.length <= max;
+const MAX_BUS_CHUNK_CHARS = 24 * 1024;
+const MAX_BUS_WIRE_CHARS = 16 * 1024 * 1024;
 
 /** فریم‌های رسیده از دستگاه‌های ناشناس را قبل از پردازش اعتبارسنجی می‌کند. */
 export function sanitizeRemoteFrame(o: unknown): BusFrame | null {
@@ -298,9 +332,18 @@ export function sanitizeRemoteFrame(o: unknown): BusFrame | null {
     };
   }
   if (f.kind === 'presence-query') return isStr(f.tabId, 32) ? { kind: 'presence-query', tabId: f.tabId } : null;
+  if (f.kind === 'envelope-chunk') {
+    if (!isStr(f.fromTabId, 32) || !isStr(f.envelopeId, 96) || !isStr(f.mailboxTag, 64)) return null;
+    const chunkIndex = f.chunkIndex;
+    const chunkCount = f.chunkCount;
+    if (typeof chunkIndex !== 'number' || typeof chunkCount !== 'number' || !Number.isInteger(chunkIndex) || !Number.isInteger(chunkCount) || chunkIndex < 0 || chunkCount < 1 || chunkIndex >= chunkCount || chunkCount > 2048) return null;
+    if (!isStr(f.chunk, MAX_BUS_CHUNK_CHARS)) return null;
+    const t = f.transport === 'mesh' ? 'mesh' : 'nearby';
+    return { kind: 'envelope-chunk', fromTabId: f.fromTabId, envelopeId: f.envelopeId, mailboxTag: f.mailboxTag, chunkIndex, chunkCount, chunk: f.chunk, transport: t };
+  }
   if (f.kind === 'envelope') {
     if (!isStr(f.fromTabId, 32) || !isStr(f.envelopeId, 96) || !isStr(f.mailboxTag, 64)) return null;
-    if (typeof f.wire !== 'string' || f.wire.length > 2_000_000) return null;
+    if (typeof f.wire !== 'string' || f.wire.length > MAX_BUS_WIRE_CHARS) return null;
     const t = f.transport === 'mesh' ? 'mesh' : 'nearby';
     return { kind: 'envelope', fromTabId: f.fromTabId, envelopeId: f.envelopeId, mailboxTag: f.mailboxTag, wire: f.wire, transport: t };
   }
@@ -317,6 +360,7 @@ export class PluggableTransportBus {
   private channel: BroadcastChannel | null = null;
   private myEdPub: string | null = null;
   private handlers: TransportBusHandlers;
+  private incomingChunks = new Map<string, { mailboxTag: string; chunks: Array<string | undefined>; received: number; transport: TransportMode; expiresAt: number }>();
 
   constructor(handlers: TransportBusHandlers) {
     this.tabId = bytesToHex(randomBytes(6));
@@ -386,14 +430,19 @@ export class PluggableTransportBus {
     wire: string,
     transport: TransportMode
   ) {
-    this.post({
-      kind: 'envelope',
-      fromTabId: this.tabId,
-      envelopeId,
-      mailboxTag,
-      wire,
-      transport,
-    });
+    const chunkCount = Math.max(1, Math.ceil(wire.length / MAX_BUS_CHUNK_CHARS));
+    for (let index = 0; index < chunkCount; index += 1) {
+      this.post({
+        kind: 'envelope-chunk',
+        fromTabId: this.tabId,
+        envelopeId,
+        mailboxTag,
+        chunkIndex: index,
+        chunkCount,
+        chunk: wire.slice(index * MAX_BUS_CHUNK_CHARS, (index + 1) * MAX_BUS_CHUNK_CHARS),
+        transport,
+      });
+    }
   }
 
   sendAck(envelopeId: string) {
@@ -423,6 +472,25 @@ export class PluggableTransportBus {
     } else if (frame.kind === 'presence-query') {
       if (frame.tabId === this.tabId) return;
       this.handlers.onPresenceQuery();
+    } else if (frame.kind === 'envelope-chunk') {
+      if (frame.fromTabId === this.tabId) return;
+      const key = `${frame.fromTabId}:${frame.envelopeId}`;
+      const now = Date.now();
+      for (const [oldKey, value] of this.incomingChunks) {
+        if (value.expiresAt <= now) this.incomingChunks.delete(oldKey);
+      }
+      const existing = this.incomingChunks.get(key) || { mailboxTag: frame.mailboxTag, chunks: Array<string | undefined>(frame.chunkCount), received: 0, transport: frame.transport, expiresAt: now + 120_000 };
+      if (existing.chunks.length !== frame.chunkCount) return;
+      if (existing.chunks[frame.chunkIndex] === undefined) {
+        existing.chunks[frame.chunkIndex] = frame.chunk;
+        existing.received += 1;
+      }
+      this.incomingChunks.set(key, existing);
+      if (existing.received === frame.chunkCount) {
+        this.incomingChunks.delete(key);
+        const wire = existing.chunks.join('');
+        if (wire.length <= MAX_BUS_WIRE_CHARS) this.handlers.onIncomingEnvelope({ envelopeId: frame.envelopeId, mailboxTag: existing.mailboxTag, wire, transport: existing.transport });
+      }
     } else if (frame.kind === 'envelope') {
       if (frame.fromTabId === this.tabId) return;
       this.handlers.onIncomingEnvelope({
