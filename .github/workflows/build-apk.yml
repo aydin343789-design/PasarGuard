@@ -32,12 +32,14 @@ jobs:
       - run: npm run build
       - run: npx cap sync android
       - name: Decode signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           test -n "$ANDROID_KEYSTORE_BASE64"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gereh-upload.jks"
       - name: Build signed release APK
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         working-directory: android
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/gereh-upload.jks
@@ -47,7 +49,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Build debug APK when release signing is not configured
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: gereh-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: gereh-apk-1.0.5
+          path: android/app/build/outputs/apk/**/*.apk
