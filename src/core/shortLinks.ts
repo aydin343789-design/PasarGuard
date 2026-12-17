@@ -120,7 +120,7 @@ function baseAppUrl(): string {
   )
     .trim()
     .replace(/\/+$/, '');
-  const isNativeWebView = /^(capacitor|ionic|http):\/\/localhost(?::\d+)?$/i.test(window.location.origin);
+  const isNativeWebView = /^(capacitor|ionic|https?):\/\/localhost(?::\d+)?$/i.test(window.location.origin);
   if (isNativeWebView && configuredPublicUrl) return configuredPublicUrl;
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   return `${window.location.origin}${path === '/' ? '' : path}`;
