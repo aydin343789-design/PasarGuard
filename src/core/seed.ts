@@ -45,7 +45,8 @@ const CURRENT_MIGRATIONS = [
 function createOfficialChannelBundle(
   identity: LocalIdentity,
   kind: 'public' | 'official',
-  timestamp: number
+  timestamp: number,
+  isOwner: boolean
 ): { chat: Chat; message: ChatMessage; envelopeId: string } {
   const keys = createChannelKeyPair();
   const isPublic = kind === 'public';
@@ -81,8 +82,11 @@ function createOfficialChannelBundle(
     avatarUrl: isPublic ? '/images/channel-public.jpg' : '/images/channel-announcement.jpg',
     channelId: keys.channelId,
     channelPubKey: keys.publicKey,
-    channelPrivKey: keys.privateKey,
-    isOwner: true,
+    // Only the owner's vault keeps the publisher private key. Every other
+    // installation still gets the channel in its UI, but cannot publish as
+    // the official owner.
+    ...(isOwner ? { channelPrivKey: keys.privateKey } : {}),
+    isOwner,
     pinned: true,
     channelRole: isPublic ? 'broadcast' : 'announcement',
     adminIds: [],
@@ -118,21 +122,36 @@ function createOfficialChannelBundle(
 
 export function buildInitialState(
   identity: LocalIdentity,
-  options?: { isGuest?: boolean }
+  options?: { isGuest?: boolean; isOwner?: boolean }
 ): GerehAppState {
   const now = Date.now();
   const seenEnvelopeIds: string[] = [];
   const chats: Chat[] = [];
   const messages: Record<string, ChatMessage[]> = {};
 
-  if (!options?.isGuest) {
-    const official = createOfficialChannelBundle(identity, 'official', now - 1000 * 60 * 2);
-    const pub = createOfficialChannelBundle(identity, 'public', now - 1000 * 60 * 1);
-    chats.push(pub.chat, official.chat);
-    messages[pub.chat.id] = [pub.message];
-    messages[official.chat.id] = [official.message];
-    seenEnvelopeIds.push(pub.envelopeId, official.envelopeId);
-  }
+  // A fresh installation must not manufacture a new "official" channel and
+  // mark itself as its owner. The owner is the installation that already has
+  // the channel private keys in its encrypted vault; other devices join via
+  // an invite and remain subscribers/members.
+  // Both official channels are visible on every installation. Ownership is
+  // not inferred from installation: only a vault explicitly carrying the
+  // publisher private key may be marked as owner.
+  const official = createOfficialChannelBundle(
+    identity,
+    'official',
+    now - 1000 * 60 * 2,
+    Boolean(options?.isOwner) && !options?.isGuest
+  );
+  const pub = createOfficialChannelBundle(
+    identity,
+    'public',
+    now - 1000 * 60,
+    Boolean(options?.isOwner) && !options?.isGuest
+  );
+  chats.push(pub.chat, official.chat);
+  messages[pub.chat.id] = [pub.message];
+  messages[official.chat.id] = [official.message];
+  seenEnvelopeIds.push(pub.envelopeId, official.envelopeId);
 
   // Saved Messages (private on-device notepad — not a channel)
   const savedId = 'saved-local';
@@ -338,13 +357,13 @@ export function upgradeStateIfNeeded(input: GerehAppState): GerehAppState {
     const now = Date.now();
     const seen = [...state.seenEnvelopeIds];
     if (!keptPublic) {
-      const bundle = createOfficialChannelBundle(identity, 'public', now - 1000 * 60);
+      const bundle = createOfficialChannelBundle(identity, 'public', now - 1000 * 60, true);
       keptPublic = bundle.chat;
       messages[bundle.chat.id] = [bundle.message];
       seen.push(bundle.envelopeId);
     }
     if (!keptOfficial) {
-      const bundle = createOfficialChannelBundle(identity, 'official', now - 1000 * 60 * 2);
+      const bundle = createOfficialChannelBundle(identity, 'official', now - 1000 * 60 * 2, true);
       keptOfficial = bundle.chat;
       messages[bundle.chat.id] = [bundle.message];
       seen.push(bundle.envelopeId);

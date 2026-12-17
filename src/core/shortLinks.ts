@@ -112,6 +112,16 @@ export function readShortLinkLocal(code: string): string | null {
 
 function baseAppUrl(): string {
   if (typeof window === 'undefined') return '';
+  // Capacitor's WebView origin (capacitor://localhost) is local to one APK
+  // and cannot be opened on another phone. Use the public web app URL for
+  // shareable links whenever the app is running inside the native WebView.
+  const configuredPublicUrl = String(
+    import.meta.env.VITE_PUBLIC_APP_URL || 'https://aydin343789-design.github.io/PasarGuard'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const isNativeWebView = /^(capacitor|ionic|http):\/\/localhost(?::\d+)?$/i.test(window.location.origin);
+  if (isNativeWebView && configuredPublicUrl) return configuredPublicUrl;
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   return `${window.location.origin}${path === '/' ? '' : path}`;
 }
