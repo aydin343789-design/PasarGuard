@@ -304,7 +304,7 @@ export interface TransportBusHandlers {
 
 const isStr = (v: unknown, max = 512): v is string => typeof v === 'string' && v.length <= max;
 const MAX_BUS_CHUNK_CHARS = 24 * 1024;
-const MAX_BUS_WIRE_CHARS = 16 * 1024 * 1024;
+const MAX_BUS_WIRE_CHARS = 32 * 1024 * 1024;
 
 /** فریم‌های رسیده از دستگاه‌های ناشناس را قبل از پردازش اعتبارسنجی می‌کند. */
 export function sanitizeRemoteFrame(o: unknown): BusFrame | null {
@@ -336,7 +336,7 @@ export function sanitizeRemoteFrame(o: unknown): BusFrame | null {
     if (!isStr(f.fromTabId, 32) || !isStr(f.envelopeId, 96) || !isStr(f.mailboxTag, 64)) return null;
     const chunkIndex = f.chunkIndex;
     const chunkCount = f.chunkCount;
-    if (typeof chunkIndex !== 'number' || typeof chunkCount !== 'number' || !Number.isInteger(chunkIndex) || !Number.isInteger(chunkCount) || chunkIndex < 0 || chunkCount < 1 || chunkIndex >= chunkCount || chunkCount > 2048) return null;
+    if (typeof chunkIndex !== 'number' || typeof chunkCount !== 'number' || !Number.isInteger(chunkIndex) || !Number.isInteger(chunkCount) || chunkIndex < 0 || chunkCount < 1 || chunkIndex >= chunkCount || chunkCount > 4096) return null;
     if (!isStr(f.chunk, MAX_BUS_CHUNK_CHARS)) return null;
     const t = f.transport === 'mesh' ? 'mesh' : 'nearby';
     return { kind: 'envelope-chunk', fromTabId: f.fromTabId, envelopeId: f.envelopeId, mailboxTag: f.mailboxTag, chunkIndex, chunkCount, chunk: f.chunk, transport: t };

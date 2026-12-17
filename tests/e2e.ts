@@ -57,7 +57,7 @@ const check = (name: string, cond: boolean) => { console.log((cond ? 'PASS ' : '
   check('nearby frame reassembled out of order', out === frame);
   check('garbage piece ignored', new FrameAssembler().push('{"p":1}') === null);
   check('sanitize rejects bad presence', sanitizeRemoteFrame({ kind: 'presence', card: {} }) === null);
-  check('sanitize rejects huge wire', sanitizeRemoteFrame({ kind: 'envelope', fromTabId: 'a', envelopeId: 'e', mailboxTag: 't', wire: 'x'.repeat(16 * 1024 * 1024 + 1) }) === null);
+  check('sanitize rejects huge wire', sanitizeRemoteFrame({ kind: 'envelope', fromTabId: 'a', envelopeId: 'e', mailboxTag: 't', wire: 'x'.repeat(32 * 1024 * 1024 + 1) }) === null);
   check('sanitize accepts good envelope', sanitizeRemoteFrame({ kind: 'envelope', fromTabId: 'a', envelopeId: 'e', mailboxTag: 't', wire: 'GEREH1:x' })?.kind === 'envelope');
 
   console.log(ok ? 'ALL PASS' : 'SOME FAILED');

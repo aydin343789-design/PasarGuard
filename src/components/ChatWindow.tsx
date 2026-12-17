@@ -84,7 +84,7 @@ const EMOJI_GRID = [
   '📌', '📎', '🎙️', '📷', '✅', '⚡', '🌙', '🕊️',
 ];
 
-const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MiB source cap; media is chunked for Nearby and relays
+const MAX_FILE_BYTES = 8 * 1024 * 1024; // 8 MiB practical cap for encrypted vault + relay packet size
 
 async function compressImageFile(file: File): Promise<{
   dataUrl: string;
@@ -103,7 +103,7 @@ async function compressImageFile(file: File): Promise<{
   return await new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1600;
+      const maxDim = 2048;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         const scale = maxDim / Math.max(width, height);
@@ -119,7 +119,7 @@ async function compressImageFile(file: File): Promise<{
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      const outUrl = canvas.toDataURL('image/jpeg', 0.84);
+      const outUrl = canvas.toDataURL('image/jpeg', 0.90);
       const approxBytes = Math.round((outUrl.length * 3) / 4);
       resolve({ dataUrl: outUrl, sizeBytes: approxBytes, width, height, mimeType: 'image/jpeg' });
     };
@@ -307,7 +307,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
 
     if (file.size > MAX_FILE_BYTES) {
-      onNotify('حداکثر حجم فایل ۴ مگابایت است. برای ویدئوهای بزرگ‌تر، ابتدا آن‌ها را کوتاه یا فشرده کنید.');
+      onNotify('حداکثر حجم فایل ۸ مگابایت است. برای ویدئوهای بزرگ‌تر، ابتدا آن‌ها را کوتاه یا فشرده کنید.');
       return;
     }
 
