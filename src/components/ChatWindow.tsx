@@ -316,7 +316,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const dataUrl = String(reader.result || '');
       const { sha256Hex, chunkCount } = computeDataUrlHash(dataUrl);
       setPendingMedia({
-        kind: 'file',
+        kind: file.type.startsWith('video/') ? 'video' : 'file',
         name: file.name,
         mimeType: file.type || 'application/octet-stream',
         sizeBytes: file.size,
@@ -972,6 +972,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-black/55 text-white backdrop-blur-xs">
                           {formatBytesFa(msg.media.sizeBytes)}
                         </span>
+                      </div>
+                    )}
+
+                    {msg.media?.kind === 'video' && (
+                      <div className="mb-1.5 -mx-1 -mt-0.5 overflow-hidden rounded-xl relative">
+                        <video src={msg.media.dataUrl} controls playsInline className="max-h-72 w-full object-cover block" />
+                        <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-black/55 text-white">{formatBytesFa(msg.media.sizeBytes)}</span>
                       </div>
                     )}
 

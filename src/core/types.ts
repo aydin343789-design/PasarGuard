@@ -4,7 +4,7 @@ export type WallpaperStyle = 'gereh' | 'classic' | 'plain' | 'dusk';
 export type ChatFolder = 'all' | 'direct' | 'group' | 'channel';
 export type TransportMode = 'nearby' | 'mesh' | 'relay' | 'manual';
 export type DeliveryStatus = 'queued' | 'relayed' | 'delivered';
-export type MessageMediaKind = 'image' | 'file' | 'voice';
+export type MessageMediaKind = 'image' | 'video' | 'file' | 'voice';
 export type ThemeMode = 'light' | 'dark';
 
 export interface LocalIdentity {
@@ -192,6 +192,9 @@ export interface Chat {
   channelRole?: ChannelRole;
   channelSettings?: ChannelSettings;
   adminIds?: string[];
+  telegramChatId?: string;
+  telegramUsername?: string;
+  telegramExternal?: boolean;
 }
 
 export interface ChannelSettings {
@@ -227,6 +230,10 @@ export interface AppSettings {
   relayAutoRetry: boolean;
   compactChats: boolean;
   archiveKeepMedia: boolean;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+  telegramApiBase?: string;
+  telegramLastUpdateId?: number;
 }
 
 export interface BlindRelayNode {

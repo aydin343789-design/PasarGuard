@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Bell,
+  Bot,
   Database,
   Download,
   Lock,
@@ -34,9 +35,11 @@ interface SettingsModalProps {
   onImportBackup: (file: File, passphrase: string) => void;
   onWipeAll: () => void;
   onNotify: (message: string) => void;
+  onTestTelegram: () => void;
+  onConnectTelegram: () => void;
 }
 
-type SettingsTab = 'general' | 'privacy' | 'notifications' | 'data';
+type SettingsTab = 'general' | 'privacy' | 'notifications' | 'telegram' | 'data';
 
 const WALLPAPERS: { id: WallpaperStyle; label: string; preview: string }[] = [
   { id: 'gereh', label: 'شیر و خورشید', preview: `url(${gerehBg}) center / cover` },
@@ -62,6 +65,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onImportBackup,
   onWipeAll,
   onNotify,
+  onTestTelegram,
+  onConnectTelegram,
 }) => {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [passInput, setPassInput] = useState('');
@@ -116,11 +121,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1.5 mx-4 mt-3 rounded-2xl" style={{ backgroundColor: 'var(--tg-search-bg)' }}>
+        <div className="grid grid-cols-5 gap-1 p-1.5 mx-4 mt-3 rounded-2xl" style={{ backgroundColor: 'var(--tg-search-bg)' }}>
           {[
             { id: 'general' as const, label: 'عمومی', icon: Palette },
             { id: 'privacy' as const, label: 'حریم خصوصی', icon: Shield },
             { id: 'notifications' as const, label: 'اعلان‌ها', icon: Bell },
+            { id: 'telegram' as const, label: 'تلگرام', icon: Bot },
             { id: 'data' as const, label: 'داده', icon: Database },
           ].map((item) => {
             const Icon = item.icon;
@@ -367,6 +373,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Bell size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--tg-accent)' }} />
                 <span>اعلان‌ها فقط روی همین دستگاه تولید می‌شوند و هیچ سرور اعلانی در مسیر نیست.</span>
               </div>
+            </>
+          )}
+
+          {tab === 'telegram' && (
+            <>
+              <Section title="اتصال واقعی به Telegram">
+                <div className="p-3 rounded-2xl text-[11px] leading-relaxed" style={{ backgroundColor: 'var(--tg-accent-soft)', color: 'var(--tg-text)' }}>
+                  <strong>روش کار:</strong>
+                  <p className="mt-1">توکن را از BotFather بگیرید و ربات را به کانال اضافه کنید. برای دریافت پست‌های کانال، ربات باید مدیر کانال باشد. Chat ID مقصد همان کانالی است که ربات از آن می‌خواند و به آن پیام می‌فرستد.</p>
+                  <p className="mt-1">پست‌های دریافت‌شده در همین برنامه، داخل کانال تلگرامِ صفحه‌ی اول نمایش داده می‌شوند و ارسال از همان گفتگو مستقیماً به Telegram می‌رود.</p>
+                </div>
+                <label className="block space-y-1"><span className="font-semibold">توکن ربات</span><input type="password" value={settings.telegramBotToken || ''} onChange={(e) => onUpdateSettings({ telegramBotToken: e.target.value })} placeholder="123456789:AA..." className="w-full px-3 py-2 rounded-xl border outline-none text-xs font-mono" style={{ backgroundColor: 'var(--tg-search-bg)', borderColor: 'var(--tg-border)', color: 'var(--tg-text)' }} /></label>
+                <label className="block space-y-1"><span className="font-semibold">Chat ID کانال</span><input type="text" value={settings.telegramChatId || ''} onChange={(e) => onUpdateSettings({ telegramChatId: e.target.value.trim() })} placeholder="@channel_username یا -1001234567890" className="w-full px-3 py-2 rounded-xl border outline-none text-xs font-mono" style={{ backgroundColor: 'var(--tg-search-bg)', borderColor: 'var(--tg-border)', color: 'var(--tg-text)' }} /></label>
+                <label className="block space-y-1"><span className="font-semibold">آدرس API (اختیاری)</span><input type="url" value={settings.telegramApiBase || 'https://api.telegram.org'} onChange={(e) => onUpdateSettings({ telegramApiBase: e.target.value })} placeholder="https://api.telegram.org" className="w-full px-3 py-2 rounded-xl border outline-none text-xs font-mono" style={{ backgroundColor: 'var(--tg-search-bg)', borderColor: 'var(--tg-border)', color: 'var(--tg-text)' }} /><span className="block text-[10px]" style={{ color: 'var(--tg-text-muted)' }}>bridge.example.com آدرس نمونه بود و نباید استفاده شود؛ آدرس رسمی Telegram را نگه دارید.</span></label>
+                <div className="grid grid-cols-2 gap-2"><button type="button" onClick={onTestTelegram} className="py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--tg-border)', color: 'var(--tg-text)' }}>تست توکن و Chat ID</button><button type="button" onClick={onConnectTelegram} className="py-2 rounded-xl text-xs font-bold text-white cursor-pointer" style={{ backgroundColor: 'var(--tg-accent)' }}>افزودن کانال به صفحه اول</button></div>
+              </Section>
+              <div className="p-3 rounded-2xl text-[11px] leading-relaxed" style={{ backgroundColor: 'var(--tg-code-bg)', color: 'var(--tg-text-secondary)' }}>ربات تاریخچه‌ی قبل از اضافه‌شدن یا مدیرشدن را از Telegram دریافت نمی‌کند؛ پس از اتصال، پست‌های جدید متن، عکس، ویدئو و فایل به‌صورت خودکار دریافت می‌شوند.</div>
             </>
           )}
 

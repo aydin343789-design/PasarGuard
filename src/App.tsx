@@ -86,6 +86,7 @@ import { SecondDeviceModal } from './components/SecondDeviceModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareInviteModal } from './components/ShareInviteModal';
 import { Sidebar } from './components/Sidebar';
+import { getTelegramUpdates, sendTelegramMessage, telegramErrorMessage, telegramMessageToMedia, testTelegramBot, type TelegramMessage } from './core/telegram';
 
 const RELAY_PREFIX = 'gereh/v2';
 
@@ -1100,6 +1101,18 @@ export function App() {
       return;
     }
 
+    if (activeChat.telegramExternal && activeChat.telegramChatId) {
+      const config = telegramConfig();
+      if (!config) { notify('اتصال Telegram تنظیم نشده است.'); return; }
+      void sendTelegramMessage({ ...config, chatId: activeChat.telegramChatId }, payload.text, payload.media)
+        .then(async (sent) => {
+          const media = await telegramMessageToMedia(config, sent).catch(() => payload.media);
+          setState((prev) => prev ? { ...prev, chats: prev.chats.map((c) => c.id === activeChat.id ? { ...c, lastMessageAt: now } : c), messages: { ...prev.messages, [activeChat.id]: [...(prev.messages[activeChat.id] || []), { ...base, senderId: identity.id, senderName: identity.displayName, senderColor: identity.avatarColor, media, status: 'delivered' as const, transport: 'relay' as const }] } } : prev);
+        })
+        .catch((error) => notify(telegramErrorMessage(error)));
+      return;
+    }
+
     if (activeChat.kind === 'channel' && activeChat.channelId) {
       const isOwner = Boolean(activeChat.isOwner && activeChat.channelPrivKey && activeChat.channelPubKey);
       const isAdmin = Boolean(activeChat.adminIds?.includes(identity.id));
@@ -1468,6 +1481,75 @@ export function App() {
 
   const updateSettings = (patch: Partial<AppSettings>) =>
     setState((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev));
+
+  const telegramConfig = () => {
+    const current = stateRef.current;
+    if (!current?.settings.telegramBotToken?.trim() || !current.settings.telegramChatId?.trim()) return null;
+    return { botToken: current.settings.telegramBotToken.trim(), chatId: current.settings.telegramChatId.trim(), apiBase: current.settings.telegramApiBase?.trim() || undefined };
+  };
+
+  const appendTelegramMessage = async (message: TelegramMessage) => {
+    const config = telegramConfig();
+    const current = stateRef.current;
+    if (!config || !current?.identity) return;
+    const configured = config.chatId.replace(/^@/, '');
+    if (String(message.chat.id) !== config.chatId && message.chat.username !== configured) return;
+    const chatId = `telegram-${message.chat.id}`;
+    const media = await telegramMessageToMedia(config, message).catch(() => undefined);
+    const timestamp = message.date * 1000;
+    const text = message.text || message.caption || '';
+    setState((prev) => {
+      if (!prev || prev.messages[chatId]?.some((m) => m.id === `tg-${message.chat.id}-${message.message_id}`)) return prev;
+      const existing = prev.chats.find((c) => c.id === chatId);
+      const chat: Chat = existing || { id: chatId, kind: 'channel', title: message.chat.title || message.chat.username || 'کانال تلگرام', subtitle: message.chat.username ? `@${message.chat.username}` : 'Telegram', avatarColor: 'linear-gradient(135deg,#229ed9,#168acd)', channelHandle: message.chat.username, telegramChatId: String(message.chat.id), telegramUsername: message.chat.username, telegramExternal: true, unreadCount: 0, lastMessageAt: timestamp, channelSettings: { onlyAdminsPost: false, slowModeSeconds: 0, commentsEnabled: false, signatureEnabled: false, notifySubscribers: true, publicDirectory: false } };
+      const viewing = activeChatIdRef.current === chatId;
+      const nextMessage: ChatMessage = { id: `tg-${message.chat.id}-${message.message_id}`, chatId, senderId: `telegram-${message.chat.id}`, senderName: chat.title, outgoing: false, text, media, timestamp, status: 'delivered', transport: 'relay' };
+      return { ...prev, chats: existing ? prev.chats.map((c) => c.id === chatId ? { ...c, title: message.chat.title || c.title, lastMessageAt: timestamp, unreadCount: viewing ? 0 : c.unreadCount + 1 } : c) : [chat, ...prev.chats], messages: { ...prev.messages, [chatId]: [...(prev.messages[chatId] || []), nextMessage] } };
+    });
+  };
+
+  const testTelegramConnection = async () => {
+    const config = telegramConfig();
+    if (!config) { notify('توکن ربات و Chat ID را وارد کنید.'); return; }
+    try { const result = await testTelegramBot(config); notify(`اتصال موفق است: @${result.username} → ${result.chat.title || result.chat.username || result.chat.id}`); } catch (error) { notify(telegramErrorMessage(error)); }
+  };
+
+  const connectTelegramChannel = async () => {
+    const config = telegramConfig();
+    if (!config) { notify('توکن ربات و Chat ID را وارد کنید.'); return; }
+    try {
+      const result = await testTelegramBot(config);
+      const externalId = `telegram-${result.chat.id}`;
+      setState((prev) => {
+        if (!prev) return prev;
+        const chat: Chat = { id: externalId, kind: 'channel', title: result.chat.title || result.chat.username || 'کانال تلگرام', subtitle: result.chat.username ? `@${result.chat.username}` : 'Telegram', avatarColor: 'linear-gradient(135deg,#229ed9,#168acd)', channelHandle: result.chat.username, telegramChatId: String(result.chat.id), telegramUsername: result.chat.username, telegramExternal: true, unreadCount: 0, lastMessageAt: prev.chats.find((c) => c.id === externalId)?.lastMessageAt || Date.now(), channelSettings: { onlyAdminsPost: false, slowModeSeconds: 0, commentsEnabled: false, signatureEnabled: false, notifySubscribers: true, publicDirectory: false } };
+        return { ...prev, chats: [chat, ...prev.chats.filter((c) => c.id !== externalId)] };
+      });
+      setSettingsOpen(false); setActiveChatId(externalId); notify('کانال Telegram به صفحه اصلی اضافه شد.');
+    } catch (error) { notify(telegramErrorMessage(error)); }
+  };
+
+  useEffect(() => {
+    if (!state?.settings.telegramBotToken || !state.settings.telegramChatId || locked) return;
+    let cancelled = false;
+    const poll = async () => {
+      const config = telegramConfig();
+      if (!config || cancelled) return;
+      try {
+        const current = stateRef.current;
+        const updates = await getTelegramUpdates(config, (current?.settings.telegramLastUpdateId || 0) + 1);
+        for (const update of updates) {
+          if (cancelled) return;
+          if (update.channel_post) await appendTelegramMessage(update.channel_post);
+          if (update.message?.chat.type === 'channel') await appendTelegramMessage(update.message);
+          setState((prev) => prev ? { ...prev, settings: { ...prev.settings, telegramLastUpdateId: Math.max(prev.settings.telegramLastUpdateId || 0, update.update_id) } } : prev);
+        }
+      } catch { /* تلاش بعدی در polling بعدی */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [state?.settings.telegramBotToken, state?.settings.telegramChatId, state?.settings.telegramApiBase, locked]);
 
   const savePhoneBook = (entries: { name: string; phone: string }[]) =>
     setState((prev) => {
@@ -2035,6 +2117,8 @@ export function App() {
         }}
         onWipeAll={wipeAll}
         onNotify={notify}
+        onTestTelegram={testTelegramConnection}
+        onConnectTelegram={connectTelegramChannel}
       />
 
       <ImageLightbox item={lightbox} onClose={() => setLightbox(null)} />
